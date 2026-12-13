@@ -1,5 +1,10 @@
 Pint's Craft Upgrades - Changelog
 
+v3.2.9
+- Gear that needs a profession to wear (Flying Tiger Goggles and Shadow Goggles - "Requires Engineering") is only listed
+  for characters who have that profession.
+- For other add-ons: CraftUpgradesAPI.ScanAll scores every craftable for every character in one pass.
+
 v3.2.8
 - Hunters can use thrown weapons after all (a hunter trained Thrown in game): they're suggested and counted as
   usable for hunters again, as before the last version.

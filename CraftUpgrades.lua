@@ -138,6 +138,8 @@ local function CollectCraftables()
   return items, crafters
 end
 
+local PROF_SET = { Alchemy = true, Blacksmithing = true, Enchanting = true, Engineering = true, Leatherworking = true, Tailoring = true,
+  Herbalism = true, Mining = true, Skinning = true, Cooking = true, ["First Aid"] = true, Fishing = true }
 local PROF_BY_SKILL = { [171]="Alchemy", [164]="Blacksmithing", [333]="Enchanting", [202]="Engineering",
   [165]="Leatherworking", [197]="Tailoring", [185]="Cooking", [129]="First Aid" }
 local SOON = 25   -- "soon" = within this many skill points
@@ -529,22 +531,60 @@ end
 local running, ticker
 local retries = 0          -- automatic re-checks while the game is still loading item data
 -- everything needed to judge an item for one character: the one you're on (live) or one Pint's Alts remembers
+-- the profession an item needs to be worn ("Requires Engineering (100)" - goggles and the like): { name, rank }, or false
+local reqSkill = {}
+local REQ_PAT = (ITEM_MIN_SKILL or "Requires %s (%d)"):gsub("[%(%)%.%-%+%[%]]", "%%%0"):gsub("%%s", "(.+)"):gsub("%%d", "(%%d+)")
+local scanTip
+local function ReqSkill(id)
+  if reqSkill[id] ~= nil then return reqSkill[id] end
+  local lines = {}
+  if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+    local ok, d = pcall(C_TooltipInfo.GetItemByID, id)
+    for _, l in ipairs(ok and d and d.lines or {}) do lines[#lines + 1] = l.leftText end
+  else
+    scanTip = scanTip or CreateFrame("GameTooltip", "PintsCraftUpgradesScanTip", nil, "GameTooltipTemplate")
+    scanTip:SetOwner(UIParent, "ANCHOR_NONE"); scanTip:ClearLines(); scanTip:SetItemByID(id)
+    for i = 1, scanTip:NumLines() do local fs = _G["PintsCraftUpgradesScanTipTextLeft" .. i]; lines[#lines + 1] = fs and fs:GetText() end
+  end
+  if #lines == 0 then return false end          -- (not loaded yet: asked again next scan)
+  local found = false
+  for _, t in ipairs(lines) do
+    if type(t) == "string" and not (issecretvalue and issecretvalue(t)) then
+      local prof, rank = t:match("^" .. REQ_PAT .. "$")
+      if prof and PROF_SET[prof] then found = { prof, tonumber(rank) or 0 }; break end
+    end
+  end
+  reqSkill[id] = found
+  return found
+end
+-- a character's professions and their ranks (Pint's Alts' record): { [name] = rank }
+local function ProfRanks(rec)
+  local t = {}
+  for _, p in ipairs(rec and rec.profs or {}) do if p.name then t[p.name] = p.rank or 0 end end
+  for n, p in pairs(rec and rec.secondary or {}) do t[n] = p.rank or 0 end
+  return t
+end
 local function Context(entry)
   local S = CraftUpgradesScore
   if not entry then
     local _, class = UnitClass("player")
-    return { name = Me(), level = UnitLevel("player"), skills = KnownSkills(), class = class, role = S.RoleKey(),
+    local L = Ledger()
+    local myRec = L and L.Record and L.Me and L.Record(L.Me())
+    return { name = Me(), level = UnitLevel("player"), skills = KnownSkills(), class = class, role = S.RoleKey(), profs = ProfRanks(myRec),
              gear = function(slot) return GetInventoryItemLink("player", slot) end }
   end
   local rec = entry.rec
   local skills = {}
   for _, sk in ipairs(rec.skillList or {}) do if sk[2] ~= 1 and sk[1] then skills[sk[1]:lower()] = true end end
-  return { name = entry.name, level = rec.level or 1, skills = skills, class = rec.classFile, classFile = rec.classFile,
+  return { name = entry.name, level = rec.level or 1, skills = skills, class = rec.classFile, classFile = rec.classFile, profs = ProfRanks(rec),
            role = S.RoleFor({ name = entry.name, realm = entry.realm, classFile = rec.classFile, specIndex = rec.specIndex }),
            gear = function(slot) return rec.gear and rec.gear[slot] end }
 end
 local function MadeBy(who, name) return who == name or who:sub(1, #name + 1) == name .. " " end
 local scanToken = 0
+-- every character at once (for an export): the craftables are gathered and loaded once, then each is scored for every
+-- character in the same pass. allDone gets the results (each with forName) instead of them being shown.
+local allMode, allDone = false, nil
 function Scan(auto)
   if not auto then retries = 0 end
   if running then
@@ -571,7 +611,10 @@ function Scan(auto)
   end
   -- who we're judging for, and which items count
   local ctxs = {}
-  if altsMode then
+  if allMode then
+    local L = Ledger()
+    for _, ch in ipairs(L and L.Characters and L.Characters() or {}) do ctxs[#ctxs + 1] = (ch.name == Me()) and Context(nil) or Context(ch) end
+  elseif altsMode then
     -- the crafter is whoever is picked (you, by default); everyone else is who it's for
     local maker = target and target.name or Me()
     local L = Ledger()
@@ -600,8 +643,17 @@ function Scan(auto)
           -- the game hadn't loaded some items yet; their data has now been requested, so check again shortly
           retries = retries + 1
           status:SetText(("loading %d item%s from the game..."):format(waiting, waiting == 1 and "" or "s"))
-          Render(results)
-          C_Timer.After(1.5, function() if win:IsShown() and token == scanToken then Scan(true) end end)
+          if not allMode then Render(results) end
+          C_Timer.After(1.5, function() if (win:IsShown() or allMode) and token == scanToken then Scan(true) end end)
+          return
+        end
+        if allMode then
+          -- (everyone's results go to whoever asked; then the window goes back to the character picked)
+          local cb = allDone
+          allMode, allDone = false, nil
+          status:SetText(("%d recipes checked for %d characters"):format(#items, #ctxs))
+          if cb then pcall(cb, results, ctxs) end
+          C_Timer.After(0, function() Scan() end)
           return
         end
         local whose = altsMode and ("that " .. (target and target.name or Me()) .. " can make for your other characters") or ("for " .. (target and target.name or Me()))
@@ -621,6 +673,9 @@ function Scan(auto)
             local ok = not boundToCrafter
             -- bind-on-pickup: only for the character who makes it (and never in alts mode)
             if boundToCrafter and not altsMode then for _, w in ipairs(crafters[id] or {}) do if MadeBy(w, cx.name) then ok = true end end end
+            -- (an item that needs a profession to wear - Flying Tiger Goggles, Engineering 100: only for those who have it)
+            local rq = ReqSkill(id)
+            if rq and not (cx.profs and cx.profs[rq[1]]) then ok = false end
             if ok and (not need or cx.skills[need:lower()]) then
               local good, pct, empty = pcall(CraftUpgradesScore.UpgradeVs, link, cx)
               if good and pct then
@@ -651,6 +706,17 @@ function CraftUpgradesAPI.SetTarget(entry)
 end
 function CraftUpgradesAPI.GetTarget() return target and target.name or Me(), altsMode end
 CraftUpgradesAPI.OnChange = nil      -- set by Pint's Alts to repaint its list
+-- the last scan's results (every entry, before the filters), whether a scan is running, Craft for Alts, and the filters
+-- score every craftable for every character in one pass; done(results, characters) when finished (not in Craft for Alts)
+function CraftUpgradesAPI.ScanAll(done)
+  if altsMode then return false end
+  allMode, allDone = true, done
+  Scan()
+  return true
+end
+function CraftUpgradesAPI.Results() return lastResults, running, altsMode, CraftUpgradesDB and CraftUpgradesDB.filters end
+CraftUpgradesAPI.GetMats = GetMats
+CraftUpgradesAPI.Rescan = rescan
 function CraftUpgradesAPI.SetDocked(docked)
   -- docked: the ledger's list on the left picks the character, so the bottom picker isn't needed
   pick:SetShown(not docked)
