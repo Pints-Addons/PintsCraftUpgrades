@@ -677,13 +677,15 @@ function Scan(auto)
             local rq = ReqSkill(id)
             if rq and not (cx.profs and cx.profs[rq[1]]) then ok = false end
             if ok and (not need or cx.skills[need:lower()]) then
-              local good, pct, empty = pcall(CraftUpgradesScore.UpgradeVs, link, cx)
+              local good, pct, empty, oldLink = pcall(CraftUpgradesScore.UpgradeVs, link, cx)
               if good and pct then
                 local so = SLOT_ORDER[equipLoc]
                 results[#results + 1] = { order = so[1], slot = so[2], link = link, pct = empty and 1e9 or floor(pct + 0.5), empty = empty,
                                           lvlSoon = (minLevel or 0) > cx.level, minLevel = minLevel,
                                           who = table.concat(crafters[id], ", "), mats = GetMats(id), cat = cat[id],
-                                          forName = cx.name, forLevel = cx.level, forClass = cx.class }
+                                          forName = cx.name, forLevel = cx.level, forClass = cx.class,
+                                          -- (what it replaces: for a two-hander, the off-hand comes off too)
+                                          old = (not empty) and oldLink or nil, old2 = (equipLoc == "INVTYPE_2HWEAPON" and cx.gear) and cx.gear(17) or nil }
               end
             end
           end
@@ -717,6 +719,7 @@ end
 function CraftUpgradesAPI.Results() return lastResults, running, altsMode, CraftUpgradesDB and CraftUpgradesDB.filters end
 CraftUpgradesAPI.GetMats = GetMats
 CraftUpgradesAPI.Rescan = rescan
+CraftUpgradesAPI.AltsBtn = altsBtn
 function CraftUpgradesAPI.SetDocked(docked)
   -- docked: the ledger's list on the left picks the character, so the bottom picker isn't needed
   pick:SetShown(not docked)
@@ -738,6 +741,7 @@ SlashCmdList.CRAFTUPGRADES = function(msg)
     Print(("scoring as |cffffd100%s|r%s. /craftup role melee | agile | hunter | tank | caster | healer | auto"):format(S.ROLES[key].label, manual and " (set by you)" or " (from your class and talents)"))
     return
   end
+  if cmd == "plan" and CraftUpgradesAPI.TogglePlan then CraftUpgradesAPI.TogglePlan(); return end
   if win:IsShown() then win:Hide() return end
   if InCombatLockdown() then Print("open it out of combat."); return end
   UpdateButtons()

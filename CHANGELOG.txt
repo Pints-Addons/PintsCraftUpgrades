@@ -1,5 +1,15 @@
 Pint's Craft Upgrades - Changelog
 
+v3.2.10
+- Craft Plan (new button at the bottom, or /craftup plan): every character's best craftable upgrade per slot as one
+  order sheet - Jobs by profession (who it's for, who makes it, the upgrade, where to learn the recipe, the stats it adds
+  and takes away, materials and the enchant for it), Stat changes added up per character, Enchants from your best
+  enchanter, and a Shopping list with what your characters have and Pint's Auctions prices. Tick characters off at the
+  top; Refresh scores everyone again. In Pint's Alts' Craft Upgrades tab it opens in the tab itself, in place of the
+  upgrades list (Back to upgrades, or click a character on the left, to return).
+- Each result also notes the piece it would replace (and, for a two-hander, the off-hand), for add-ons that compare
+  the stats piece by piece.
+
 v3.2.9
 - Gear that needs a profession to wear (Flying Tiger Goggles and Shadow Goggles - "Requires Engineering") is only listed
   for characters who have that profession.
